@@ -27,7 +27,8 @@ const BASE = [
 ].map(([id, tipo, emoji, nombre, padre]) => ({ id, tipo, emoji, nombre, padre })).concat(
   // categorias de la primera version: quedan guardadas por si se quieren recuperar
   [['casa', 'out', '🏠', 'Vivienda'], ['educacion', 'out', '📚', 'Educación'], ['deudas', 'out', '💳', 'Deudas'], ['negocio', 'in', '🏪', 'Negocio'], ['extra', 'in', '🎁', 'Extra / regalo'], ['venta', 'in', '🏷️', 'Venta'], ['prestamo', 'in', '🤝', 'Préstamo / cobro']]
-    .map(([id, tipo, emoji, nombre]) => ({ id, tipo, emoji, nombre, oculta: true })));
+    .map(([id, tipo, emoji, nombre]) => ({ id, tipo, emoji, nombre, oculta: true })),
+  [{ id: 'divisas', tipo: 'out', emoji: '💱', nombre: 'Compra de divisas', oculta: true, especial: true }]);
 
 // ---------- formas de pago ----------
 const MEDIOS = [
@@ -142,9 +143,10 @@ const gastoPorCat = (l, mes) => delMes(l, mes, 'out').reduce((o, x) => (o[raiz(x
 function resumen() {
   const l = movs(), m = mesDe(hoy());
   const saldo = suma(cuentas(), c => saldoCta(l, c.id));
-  const anterior = ahorroAnterior(), protegido = Math.max(0, anterior);
+  const anterior = ahorroAnterior(), protegido = Math.max(0, anterior - suma(vigentes(l).filter(x => x.divisa && x.deAhorro), x => x.monto));
   const deudaTotal = suma(medios('credito'), t => delMesTarjeta(l, t.id));
-  const apartado = suma(Store.lista('meta'), x => x.ahorrado);
+  const metasDeAhorro = suma(Store.lista('meta'), x => Math.min(x.deAhorro || 0, x.ahorrado));
+  const apartado = suma(Store.lista('meta'), x => x.ahorrado) - Math.min(metasDeAhorro, protegido);
   const pend = porPagar();
   const comprometido = suma(pend.filter(o => o.r.tipo === 'out'), o => o.r.monto);
   const quedan = diasMes(m) - new Date().getDate() + 1;
@@ -247,9 +249,10 @@ const V = {
       <div class="fila"><span>Salió</span><span>${fmt(sal)}</span></div><div class="pista"><i class="sal" style="width:${sal / tope * 100}%"></i></div></section>
     <section><details class="saldos" data-k="saldos"><summary><span>Lo que tienes hoy</span><b>${fmt(patrimonio)}</b></summary><table>
       ${cuentas().map(c => [c, saldoCta(R.l, c.id)]).filter(([, v]) => v).map(([c, v]) => `<tr><td>${esc(c.nombre)}</td><td>${fmt(v)}</td></tr>`).join('')}
+      ${misDivisas(R.l).map(([k, d]) => `<tr><td>${k}${d.conCambio ? ` (cambio promedio $${conDecimales(d.pesos / d.conCambio)})` : ''}</td><td>${conDecimales(d.cantidad)} ${k}</td></tr>`).join('')}
       <tr><td>Deuda de tarjetas</td><td>${fmt(patrimonio - R.saldo)}</td></tr>
       <tr class="det"><td>Ahorro anterior (al 31-12)</td><td>${fmt(R.anterior)}</td></tr>
-      <tr class="det"><td>Ahorrado desde entonces</td><td>${fmt(patrimonio - R.anterior)}</td></tr></table></details></section>
+      <tr class="det"><td>Ahorrado desde entonces</td><td>${fmt(patrimonio + suma(misDivisas(R.l), ([, d]) => d.comprado) - R.anterior)}</td></tr></table></details></section>
     <p class="consejo ancha"><i>${ci}</i><span>${esc(ct)}</span></p>
     <section class="ancha"><h2>Últimos movimientos</h2>${R.l.slice(0, 5).map(filaMov).join('') || '<p class="vacio">Aún no hay movimientos. Toca “− Gasto” para anotar el primero.</p>'}${R.l.length > 5 ? '<button class="enlace" data-a="ir" data-v="movs">Ver todos</button>' : ''}</section>`;
   },
@@ -273,7 +276,7 @@ const V = {
       }; return con.sort((a, b) => !!pp[b.id] - !!pp[a.id]).map(pinta).join('') + (sin.length ? `<details><summary>Poner tope a otra categoría</summary>${sin.map(pinta).join('')}</details>` : ''); })(principales('out'))}</section>
     <section><h2>Pagos y entradas fijas</h2>${recs.map(r => `<button class="item" data-a="rec" data-v="${esc(r.id)}"><i>${cat(r.cat).emoji}</i><span><b>${esc(r.nombre)}</b><small>${FREQ[r.freq]} desde ${dia(r.inicio)}${r.cuotas ? ` · ${r.cuotas} cuotas` : ''}</small></span><strong class="${r.tipo === 'in' ? 'bien' : ''}">${fmt(r.monto)}</strong></button>`).join('') || '<p class="vacio">Arriendo, luz, cuotas, sueldo… cárgalos una vez y después solo tocas “Pagado”.</p>'}
       <button class="btn ancho" data-a="rec">＋ Agregar fijo</button></section>
-    <section><h2>Metas de ahorro</h2>${metas.map(x => `<button class="ppto" data-a="meta" data-v="${esc(x.id)}"><div class="fila"><span>🐷 ${esc(x.nombre)}</span><span><strong>${fmt(x.ahorrado)}</strong> de ${fmt(x.objetivo)}</span></div><div class="pista"><i class="ok" style="width:${Math.min(100, x.ahorrado / (x.objetivo || 1) * 100)}%"></i></div></button>`).join('')}
+    <section><h2>Metas de ahorro</h2>${metas.map(x => `<button class="ppto" data-a="meta" data-v="${esc(x.id)}"><div class="fila"><span>🐷 ${esc(x.nombre)}</span><span><strong>${fmt(x.ahorrado)}</strong> de ${fmt(x.objetivo)}</span></div><div class="pista"><i class="ok" style="width:${Math.min(100, x.ahorrado / (x.objetivo || 1) * 100)}%"></i></div><small>${x.ahorrado >= x.objetivo ? '🎉 Meta cumplida' : `Faltan ${fmt(x.objetivo - x.ahorrado)} · ${Math.floor(x.ahorrado / (x.objetivo || 1) * 100)}%`}</small></button>`).join('')}
       <button class="btn ancho" data-a="meta">＋ Nueva meta</button></section>`;
   },
 
@@ -310,12 +313,12 @@ const V = {
       : Store.email ? `<p>Conectado como <b>${esc(Store.email)}</b>.</p><button class="btn" data-a="sync">Sincronizar ahora</button> <button class="btn" data-a="salir">Cerrar sesión</button>`
       : `<form id="f-login"><p>Entra con la misma cuenta en todos tus equipos.</p><input name="email" type="email" placeholder="Correo" required autocomplete="username"><input name="clave" type="password" placeholder="Contraseña (mínimo 6)" required minlength="6" autocomplete="current-password"><button class="btn verde ancho">Entrar</button><button class="btn ancho" name="nueva" value="1">Crear cuenta</button></form>`;
     return `<section class="ancha"><h2>Colores</h2><div class="paletas">${PALETAS.map(([id, n, color]) => `<button data-a="paleta" data-v="${id}" class="${id === paletaActual() ? 'activo' : ''}"><i style="background:${color}"></i>${n}</button>`).join('')}</div></section>
-    <section class="ancha"><details class="grupo" data-k="corte" ${enCorte() ? '' : 'open'}><summary>Saldos al 31-12-2026</summary><p>Lo que tienes en cada cuenta y lo que debes en cada tarjeta antes de empezar.</p><form id="f-corte">${cuentas().filter(c => !c.oculta).map(c => `<label>Saldo ${esc(nomMedio(c))}${campoMonto('s_' + c.id, inicial(c.id), '$0')}</label>`).join('')}${medios('credito').map(t => `<label>Deuda ${esc(nomMedio(t))}${campoMonto('d_' + t.id, t.deuda, '$0')}</label>`).join('')}<button class="btn verde ancho">Guardar corte</button></form><p>Ahorro anterior: <b>${fmt(ahorroAnterior())}</b></p></details></section>
+    <section class="ancha"><details class="grupo" data-k="corte" ${enCorte() ? '' : 'open'}><summary>Saldos al 31-12-2026</summary><p>Lo que tienes en cada cuenta y lo que debes en cada tarjeta antes de empezar.</p><form id="f-corte">${cuentas().filter(c => !c.oculta).map(c => `<label>Saldo ${esc(nomMedio(c))}${campoMonto('s_' + c.id, inicial(c.id), '$0')}</label>`).join('')}${medios('credito').map(t => `<label>Deuda ${esc(nomMedio(t))}${campoMonto('d_' + t.id, t.deuda, '$0')}</label>`).join('')}<p>Divisas que ya tienes ahorradas (deja vacío lo que no tengas). El cambio es opcional.</p>${DIVISAS.map(([k, n]) => { const v = (cfg().divisas || {})[k] || {}; return `<label>${n} (${k}): cuánto tienes<input name="v_${k}" inputmode="decimal" value="${v.cantidad ? conDecimales(v.cantidad) : ''}" placeholder="0" autocomplete="off"></label><label>Cambio al que compraste ${k}<input name="c_${k}" inputmode="decimal" value="${v.cambio ? conDecimales(v.cambio) : ''}" placeholder="Opcional" autocomplete="off"></label>`; }).join('')}<button class="btn verde ancho">Guardar corte</button></form><p>Ahorro anterior: <b>${fmt(ahorroAnterior())}</b></p></details></section>
     <section class="ancha"><details class="grupo" data-k="medios"><summary>Formas de pago</summary>
       <details><summary>Ver o borrar</summary>${medios().filter(x => x.clase !== 'efectivo').map(x => `<div class="item"><span><b>${esc(nomMedio(x))}</b></span><button class="ico" data-a="borrar-medio" data-v="${esc(x.id)}" aria-label="Borrar">🗑️</button></div>`).join('')}</details>
       <form id="f-medio"><select name="clase"><option value="debito">Débito</option><option value="credito">Tarjeta de crédito</option></select><input name="nombre" placeholder="Banco o tienda" required maxlength="24"><button class="btn ancho">Agregar</button></form></details></section>
     <section class="ancha"><details class="grupo" data-k="cats"><summary>Categorías</summary>${[['out', 'De gasto'], ['in', 'De entrada']].map(([t, n]) => `<details><summary>${n}</summary>${enArbol(cats(t)).map(c => `<div class="item ${c.padre ? 'hija' : ''}"><i>${esc(c.emoji)}</i><span><b>${esc(c.nombre)}</b></span><button class="ico" data-a="borrar-cat" data-v="${esc(c.id)}" aria-label="Borrar ${esc(c.nombre)}">🗑️</button></div>`).join('')}</details>`).join('')}
-      ${todasCats().some(c => c.oculta) ? `<details><summary>Borradas</summary>${todasCats().filter(c => c.oculta).map(c => `<div class="item"><i>${esc(c.emoji)}</i><span><b>${esc(c.nombre)}</b></span><button class="btn mini" data-a="volver-cat" data-v="${esc(c.id)}">Recuperar</button></div>`).join('')}</details>` : ''}
+      ${todasCats().some(c => c.oculta && !c.especial) ? `<details><summary>Borradas</summary>${todasCats().filter(c => c.oculta && !c.especial).map(c => `<div class="item"><i>${esc(c.emoji)}</i><span><b>${esc(c.nombre)}</b></span><button class="btn mini" data-a="volver-cat" data-v="${esc(c.id)}">Recuperar</button></div>`).join('')}</details>` : ''}
       <h2>Nueva categoría</h2><form id="f-cat"><select name="tipo"><option value="out">De gasto</option><option value="in">De entrada</option></select><select name="padre">${opcionesPadre('out')}</select><input name="emoji" placeholder="Emoji (ej: 🐶)" maxlength="4"><input name="nombre" placeholder="Nombre" required maxlength="24"><button class="btn ancho">Agregar</button></form></details></section>
     <section class="ancha"><details class="grupo" data-k="resp"><summary>Respaldo y limpieza</summary><p>El Excel incluye tus movimientos. El respaldo completo guarda también presupuestos y fijos (no las fotos ni audios).</p><button class="btn" data-a="csv">Exportar a Excel (CSV)</button> <button class="btn" data-a="de-cero">Borrar datos de prueba</button> <button class="btn" data-a="respaldo">Respaldo completo</button><label class="btn">Restaurar<input type="file" id="f-rest" accept=".json" hidden></label></details></section>
     <section class="ancha"><details class="grupo" data-k="nube"><summary>Cuenta y sincronización</summary>${cuenta}</details></section>`;
@@ -425,8 +428,8 @@ function dibujarForma() {
 }
 // confirmacion al guardar: que se sienta cerrado y muestre el efecto
 function celebrar(x, catId) {
-  const R = resumen(), c = x.tipo === 'pago' || x.tipo === 'tras' ? medio(catId).nombre : cat(catId).nombre;
-  const nota = x.tipo === 'in' ? 'Ya está sumado a tu plata' : x.tipo === 'out' && R.porDia > 0 ? `Hoy aún puedes gastar ${fmt(R.porDia)}` : 'Tus cuentas quedaron al día';
+  const R = resumen(), c = x.divisa ? `Compraste ${conDecimales(x.cantidad)} ${x.divisa}` : x.tipo === 'pago' || x.tipo === 'tras' ? medio(catId).nombre : cat(catId).nombre;
+  const nota = x.divisa ? `Al cambio $${conDecimales(x.cambio)}` : x.tipo === 'in' ? 'Ya está sumado a tu plata' : x.tipo === 'out' && R.porDia > 0 ? `Hoy aún puedes gastar ${fmt(R.porDia)}` : 'Tus cuentas quedaron al día';
   const m = medio(x.medio);
   document.querySelector('.exito')?.remove();
   const d = document.createElement('div');
@@ -459,7 +462,40 @@ function grilla(b) {
     const p = cat(b.grupo);
     return (b.paso === 2 ? '' : `<button data-a="grupo" data-v=""><i>↩️</i>Volver</button>`) + hijas(p.id).map(c => boton(c, 'guardar')).join('') + boton(p, 'guardar', p.nombre + ' general');
   }
-  return principales(b.tipo).map(c => hijas(c.id).length ? boton(c, 'grupo', c.nombre, !!b.cat && raiz(b.cat) === c.id) : boton(c, 'guardar')).join('');
+  const divisas = b.tipo === 'out' && !b.editando && medio(b.medio).clase !== 'credito' ? boton(cat('divisas'), 'divisa') : '';
+  return principales(b.tipo).map(c => hijas(c.id).length ? boton(c, 'grupo', c.nombre, !!b.cat && raiz(b.cat) === c.id) : boton(c, 'guardar')).join('') + divisas;
+}
+// ---------- compra de divisas: salen pesos de una cuenta y entra otra moneda ----------
+const DIVISAS = [['USD', 'Dólar'], ['EUR', 'Euro'], ['ARS', 'Peso argentino'], ['PEN', 'Sol peruano'], ['BRL', 'Real']];
+const decimal = t => { t = String(t || '').trim(); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); return parseFloat(t) || 0; };
+const conDecimales = n => n.toLocaleString('es-CL', { maximumFractionDigits: 2 });
+function misDivisas(l) {
+  const o = {}, sumar = (k, cantidad, cambio, pesos) => { const d = o[k] ||= { cantidad: 0, pesos: 0, conCambio: 0, comprado: 0 }; d.cantidad += cantidad; if (cambio) { d.pesos += cantidad * cambio; d.conCambio += cantidad; } d.comprado += pesos; };
+  Object.entries(cfg().divisas || {}).forEach(([k, v]) => v.cantidad && sumar(k, v.cantidad, v.cambio, 0));
+  vigentes(l).filter(x => x.divisa).forEach(x => sumar(x.divisa, x.cantidad, x.cambio, x.monto));
+  return Object.entries(o);
+}
+function formDivisa() {
+  const b = borrador;
+  abrirHoja(`<button class="volver" data-a="divisa-volver">‹ Volver</button>
+    <h2>Compra de divisas</h2><p>Pagas <b>${fmt(b.monto)}</b> desde ${esc(nomMedio(medio(b.medio)))}</p>
+    <form id="f-divisa">
+      <label>Moneda<select name="divisa">${DIVISAS.map(([k, n]) => `<option value="${k}">${n} (${k})</option>`).join('')}</select></label>
+      <label>Cambio al que compraste (pesos por 1)<input name="cambio" inputmode="decimal" placeholder="Ej: 950" autocomplete="off"></label>
+      <label>Cuánto recibiste<input name="cantidad" inputmode="decimal" placeholder="Se calcula solo" autocomplete="off"></label>
+      ${ahorroAnterior() > 0 ? '<label>¿Con qué plata?<select name="origen"><option value="mes">La del mes</option><option value="ahorro">Mi ahorro anterior</option></select></label>' : ''}
+      <button class="btn verde ancho">Guardar compra</button></form>`);
+  $('#hoja').className = 'elegir out';
+}
+async function guardarDivisa(d) {
+  const b = borrador, cantidad = Math.round(decimal(d.cantidad) * 100) / 100;
+  if (!cantidad) return toast('Escribe el cambio o cuánto recibiste');
+  const cambio = Math.round(b.monto / cantidad * 100) / 100;
+  const detalle = `${conDecimales(cantidad)} ${d.divisa} a $${conDecimales(cambio)}`;
+  cerrarHoja();
+  const x = await Store.guardar('mov', { tipo: 'tras', clase: 'tras', cat: 'divisas', divisa: d.divisa, cantidad, cambio, deAhorro: d.origen === 'ahorro', monto: b.monto, medio: b.medio, fecha: b.fecha, nota: b.nota ? `${detalle} · ${b.nota}` : detalle, fotos: b.fotos || [], creado: Date.now() });
+  if (b.pendId) await Store.borrar(b.pendId);
+  celebrar(x, 'divisas');
 }
 function leerCampos() {
   if (!borrador) return;
@@ -578,6 +614,7 @@ function formMeta(id) {
     <input name="nombre" placeholder="Nombre (Vacaciones, Emergencias…)" value="${esc(x.nombre)}" required maxlength="40">
     <label>Objetivo${campoMonto('objetivo', x.objetivo, '$0')}</label>
     <label>${x.id ? `Llevas ${fmt(x.ahorrado)}. Sumar ahora` : 'Ya tengo apartado'}${campoMonto('suma', 0, '$0')}</label>
+    ${ahorroAnterior() > 0 ? '<label>¿Con qué plata?<select name="origen"><option value="mes">La del mes</option><option value="ahorro">Mi ahorro anterior</option></select></label>' : ''}
     <button class="btn verde ancho">Guardar</button>${x.id ? `<button type="button" class="btn ancho" data-a="retirar" data-v="${esc(x.id)}">Retirar todo</button><button type="button" class="btn ancho" data-a="borrar" data-v="${esc(x.id)}">Eliminar</button>` : ''}</form>`);
 }
 let docFotos = [];
@@ -596,7 +633,7 @@ function verMov(id) {
   abrirHoja(`<h2>${esc(nomCat(x.cat))}</h2><div class="grande">${x.tipo === 'in' ? '+' : x.tipo === 'pago' || x.tipo === 'tras' ? '↔ ' : '−'}${fmt(x.monto)}</div><p>${dia(x.fecha)} · ${esc(x.clase)}${x.tipo !== 'in' ? ' · ' + esc(nomMedio(medio(x.medio))) : ''}${x.cuotas > 1 ? ` · ${x.cuotas} cuotas` : ''}${x.nota ? ' · ' + esc(x.nota) : ''}</p>
     <div class="galeria">${(x.fotos || []).map(miniatura).join('')}</div>
     ${x.audio ? `<button class="btn ancho" data-a="oir" data-v="${esc(x.audio.id)}">▶️ Escuchar nota</button>` : ''}
-    <button class="btn verde ancho" data-a="editar" data-v="${esc(id)}">Editar</button><button class="btn ancho" data-a="borrar" data-v="${esc(id)}">Eliminar</button>`);
+    ${x.divisa ? '' : `<button class="btn verde ancho" data-a="editar" data-v="${esc(id)}">Editar</button>`}<button class="btn ancho" data-a="borrar" data-v="${esc(id)}">Eliminar</button>`);
 }
 
 // ---------- acciones ----------
@@ -687,6 +724,8 @@ const A = {
   },
   paleta: id => { ponerPaleta(id); pintar(); },
   ojo: () => { localStorage.setItem('oculto', oculto() ? '0' : '1'); aplicarOculto(); pintar(); },
+  divisa: () => { leerCampos(); formDivisa(); },
+  'divisa-volver': () => dibujarCategorias(),
   'ver-mas': () => $('.portada')?.nextElementSibling?.scrollIntoView({ behavior: 'smooth' }),
   repetir: async id => {
     const o = Store.uno(id); if (!o) return;
@@ -711,7 +750,7 @@ const A = {
   rec: id => formRec(id),
   ppto: id => formPpto(id),
   meta: id => formMeta(id),
-  retirar: async id => { await Store.guardar('meta', { ...Store.uno(id), ahorrado: 0 }); cerrarHoja(); toast('La plata volvió a tu disponible'); },
+  retirar: async id => { await Store.guardar('meta', { ...Store.uno(id), ahorrado: 0, deAhorro: 0 }); cerrarHoja(); toast('La plata volvió a tu disponible'); },
   doc: id => formDoc(id),
   'doc-foto': v => pedirArchivo(v, async f => { docFotos = [...docFotos, f]; $('#doc-fotos').insertAdjacentHTML('beforeend', miniatura(f)); cargarImagenes($('#doc-fotos')); }),
   mes: v => { mesVer = sumaMes(mesVer, +v); pintar(); },
@@ -737,9 +776,10 @@ const F = {
     cerrarHoja();
   },
   'f-ppto': async (d, f) => { await Store.guardar('ppto', { id: `ppto_${f.dataset.id}_${mesVer}`, cat: f.dataset.id, desde: mesVer, monto: num(d.monto) }); cerrarHoja(); },
+  'f-divisa': d => guardarDivisa(d),
   'f-meta': async (d, f) => {
     const previo = Store.uno(f.dataset.id) || { ahorrado: 0 };
-    await Store.guardar('meta', { ...previo, id: f.dataset.id || undefined, nombre: d.nombre.trim(), objetivo: num(d.objetivo), ahorrado: previo.ahorrado + num(d.suma) });
+    await Store.guardar('meta', { ...previo, id: f.dataset.id || undefined, nombre: d.nombre.trim(), objetivo: num(d.objetivo), ahorrado: previo.ahorrado + num(d.suma), deAhorro: (previo.deAhorro || 0) + (d.origen === 'ahorro' ? num(d.suma) : 0) });
     cerrarHoja();
   },
   'f-doc': async (d, f) => { await Store.guardar('doc', { id: f.dataset.id || undefined, titulo: d.titulo.trim(), cat: d.cat, fecha: d.fecha || hoy(), fotos: docFotos }); cerrarHoja(); toast('Documento guardado'); },
@@ -751,6 +791,8 @@ const F = {
       const antes = c.clase === 'credito' ? c.deuda || 0 : inicial(c.id);
       if (nombre in d && num(d[nombre]) !== antes) await Store.guardar('medio', { ...c, [campo]: num(d[nombre]) });
     }
+    const divisas = Object.fromEntries(DIVISAS.map(([k]) => [k, { cantidad: decimal(d['v_' + k]), cambio: decimal(d['c_' + k]) }]).filter(([, v]) => v.cantidad));
+    await Store.guardar('cfg', { ...cfg(), id: 'cfg', divisas });
     toast('Corte guardado');
   },
   'f-medio': async (d, f) => { f.reset(); document.activeElement?.blur(); await Store.guardar('medio', { clase: d.clase, nombre: d.nombre.trim() }); toast('Forma de pago agregada'); },
@@ -775,6 +817,11 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.matches('[data-monto], #monto')) { const n = num(e.target.value); e.target.value = n ? fmt(n) : ''; }
+  if (e.target.form?.id === 'f-divisa') {
+    const f = e.target.form, v = decimal(e.target.value);
+    if (e.target.name === 'cambio') f.cantidad.value = v ? conDecimales(borrador.monto / v) : '';
+    if (e.target.name === 'cantidad') f.cambio.value = v ? conDecimales(borrador.monto / v) : '';
+  }
   if (e.target.id === 'f-q') { filtro.q = e.target.value; $('#resultados').innerHTML = resultados(); }
 });
 document.addEventListener('change', async e => {
