@@ -586,3 +586,7 @@ body.privado .arco circle.lleno { display: none; }
   .desliza { padding: 0 20px; }
   .desliza svg { height: 18px; }
 }
+
+.historial { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+.historial td { padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.historial td + td { text-align: right; }

@@ -250,6 +250,7 @@ const V = {
     <section><details class="saldos" data-k="saldos"><summary><span>Lo que tienes hoy</span><b>${fmt(patrimonio)}</b></summary><table>
       ${cuentas().map(c => [c, saldoCta(R.l, c.id)]).filter(([, v]) => v).map(([c, v]) => `<tr><td>${esc(c.nombre)}</td><td>${fmt(v)}</td></tr>`).join('')}
       ${misDivisas(R.l).map(([k, d]) => `<tr><td>${k}${d.conCambio ? ` (cambio promedio $${conDecimales(d.pesos / d.conCambio)})` : ''}</td><td>${conDecimales(d.cantidad)} ${k}</td></tr>`).join('')}
+      ${Store.lista('deuda').filter(p => saldoDeuda(p) > 0).map(p => `<tr><td>Debes a ${esc(p.nombre)}</td><td>${conDecimales(saldoDeuda(p))} ${p.divisa}</td></tr>`).join('')}
       <tr><td>Deuda de tarjetas</td><td>${fmt(patrimonio - R.saldo)}</td></tr>
       <tr class="det"><td>Ahorro anterior (al 31-12)</td><td>${fmt(R.anterior)}</td></tr>
       <tr class="det"><td>Ahorrado desde entonces</td><td>${fmt(patrimonio + suma(misDivisas(R.l), ([, d]) => d.comprado) - R.anterior)}</td></tr></table></details></section>
@@ -277,7 +278,9 @@ const V = {
     <section><h2>Pagos y entradas fijas</h2>${recs.map(r => `<button class="item" data-a="rec" data-v="${esc(r.id)}"><i>${cat(r.cat).emoji}</i><span><b>${esc(r.nombre)}</b><small>${FREQ[r.freq]} desde ${dia(r.inicio)}${r.cuotas ? ` · ${r.cuotas} cuotas` : ''}</small></span><strong class="${r.tipo === 'in' ? 'bien' : ''}">${fmt(r.monto)}</strong></button>`).join('') || '<p class="vacio">Arriendo, luz, cuotas, sueldo… cárgalos una vez y después solo tocas “Pagado”.</p>'}
       <button class="btn ancho" data-a="rec">＋ Agregar fijo</button></section>
     <section><h2>Metas de ahorro</h2>${metas.map(x => `<button class="ppto" data-a="meta" data-v="${esc(x.id)}"><div class="fila"><span>🐷 ${esc(x.nombre)}</span><span><strong>${fmt(x.ahorrado)}</strong> de ${fmt(x.objetivo)}</span></div><div class="pista"><i class="ok" style="width:${Math.min(100, x.ahorrado / (x.objetivo || 1) * 100)}%"></i></div><small>${x.ahorrado >= x.objetivo ? '🎉 Meta cumplida' : `Faltan ${fmt(x.objetivo - x.ahorrado)} · ${Math.floor(x.ahorrado / (x.objetivo || 1) * 100)}%`}</small></button>`).join('')}
-      <button class="btn ancho" data-a="meta">＋ Nueva meta</button></section>`;
+      <button class="btn ancho" data-a="meta">＋ Nueva meta</button></section>
+    <section><h2>Deudas en divisas</h2>${Store.lista('deuda').map(p => `<button class="item" data-a="deuda" data-v="${esc(p.id)}"><i>🤝</i><span><b>${esc(p.nombre)}</b><small>${saldoDeuda(p) > 0 ? 'Le debes' : 'Al día'}</small></span><strong>${conDecimales(saldoDeuda(p))} ${p.divisa}</strong></button>`).join('') || '<p class="vacio">Cuando alguien entregue divisas por ti, anótalo aquí.</p>'}
+      <button class="btn ancho" data-a="deuda">＋ Nueva deuda</button></section>`;
   },
 
   graficos() {
@@ -473,7 +476,39 @@ function misDivisas(l) {
   const o = {}, sumar = (k, cantidad, cambio, pesos) => { const d = o[k] ||= { cantidad: 0, pesos: 0, conCambio: 0, comprado: 0 }; d.cantidad += cantidad; if (cambio) { d.pesos += cantidad * cambio; d.conCambio += cantidad; } d.comprado += pesos; };
   Object.entries(cfg().divisas || {}).forEach(([k, v]) => v.cantidad && sumar(k, v.cantidad, v.cambio, 0));
   vigentes(l).filter(x => x.divisa).forEach(x => sumar(x.divisa, x.cantidad, x.cambio, x.monto));
+  Store.lista('deuda').forEach(p => vigentes(p.movs).filter(m => m.mias).forEach(m => sumar(p.divisa, -m.mias, 0, 0)));
   return Object.entries(o);
+}
+// ---------- deudas en divisas con personas o instituciones ----------
+// monto positivo: entrego dinero por mi (debo mas); negativo: le pague
+const saldoDeuda = p => Math.round(p.movs.reduce((s, m) => s + m.monto, 0) * 100) / 100;
+function formDeuda(id) {
+  const p = Store.uno(id);
+  abrirHoja(`<h2>${p ? esc(p.nombre) : 'Nueva deuda en divisas'}</h2>
+    ${p ? `<p>Le debes <b>${conDecimales(saldoDeuda(p))} ${p.divisa}</b></p>` : ''}
+    <form id="f-deuda" data-id="${p ? esc(id) : ''}">
+      ${p ? '<label>¿Qué pasó?<select name="que"><option value="debo">Entregó plata por mí (debo más)</option><option value="pago">Le pagué (debo menos)</option></select></label>'
+        : `<input name="nombre" placeholder="Persona o institución" required maxlength="40"><label>Moneda<select name="divisa">${DIVISAS.map(([k, n]) => `<option value="${k}">${n} (${k})</option>`).join('')}</select></label>`}
+      <label>${p ? 'Cuánto' : 'Cuánto le debes hoy'}<input name="monto" inputmode="decimal" placeholder="0" autocomplete="off" required></label>
+      ${p ? '<label>Si es un pago, ¿de dónde salió?<select name="origen"><option value="mias">De mis divisas guardadas</option><option value="otro">De otra parte (no descontar)</option></select></label>' : ''}
+      <label>Detalle<input name="nota" placeholder="Opcional" maxlength="80"></label>
+      <label>Fecha<input name="fecha" type="date" value="${hoy()}"></label>
+      <button class="btn verde ancho">Guardar</button></form>
+    ${p ? `<table class="historial">${[...p.movs].map((m, i) => [m, i]).reverse().map(([m, i]) => `<tr><td>${dia(m.fecha)}${m.nota ? '<br><small>' + esc(m.nota) + '</small>' : ''}</td><td>${m.monto > 0 ? 'Debo ' : 'Pagué '}${conDecimales(Math.abs(m.monto))}</td><td><button type="button" class="ico suave" data-a="quitar-mov-deuda" data-v="${esc(id)}|${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}</table>
+    <button type="button" class="btn ancho" data-a="borrar" data-v="${esc(id)}">Eliminar esta deuda</button>` : ''}`);
+}
+async function guardarDeuda(d, f) {
+  const monto = Math.round(decimal(d.monto) * 100) / 100, previo = Store.uno(f.dataset.id);
+  if (!(monto > 0)) return toast('Escribe cuánto');
+  const pago = d.que === 'pago';
+  const mov = { fecha: d.fecha || hoy(), monto: pago ? -monto : monto, nota: d.nota.trim(), mias: pago && d.origen === 'mias' ? monto : 0 };
+  if (mov.mias) {
+    const tengo = misDivisas(movs()).find(([k]) => k === previo.divisa)?.[1].cantidad || 0;
+    if (monto > tengo) return toast(`Solo tienes ${conDecimales(tengo)} ${previo.divisa} guardados. Anota primero la compra o elige "De otra parte"`);
+  }
+  await Store.guardar('deuda', previo ? { ...previo, id: f.dataset.id, movs: [...previo.movs, mov] } : { nombre: d.nombre.trim(), divisa: d.divisa, movs: [mov] });
+  cerrarHoja();
+  toast(previo ? (pago ? 'Pago anotado' : 'Deuda anotada') : 'Deuda creada');
 }
 function formDivisa() {
   const b = borrador;
@@ -718,7 +753,7 @@ const A = {
   },
   'de-cero': async () => {
     if (!confirm('Se borran movimientos, fijos, metas, presupuestos, recordatorios, documentos y saldos de este equipo. Quedan tus categorías y formas de pago. ¿Borrar?')) return;
-    for (const r of Store.todos.filter(r => !r.del && ['mov', 'rec', 'meta', 'ppto', 'pend', 'doc', 'cfg'].includes(r.col))) await Store.borrar(r.id);
+    for (const r of Store.todos.filter(r => !r.del && ['mov', 'rec', 'meta', 'ppto', 'pend', 'doc', 'cfg', 'deuda'].includes(r.col))) await Store.borrar(r.id);
     for (const m of Store.lista('medio')) await Store.guardar('medio', { ...m, saldo: 0, deuda: 0 });
     toast('Listo, empiezas de cero');
   },
@@ -726,6 +761,8 @@ const A = {
   ojo: () => { localStorage.setItem('oculto', oculto() ? '0' : '1'); aplicarOculto(); pintar(); },
   divisa: () => { leerCampos(); formDivisa(); },
   'divisa-volver': () => dibujarCategorias(),
+  deuda: id => formDeuda(id),
+  'quitar-mov-deuda': async v => { const [id, i] = v.split('|'), p = Store.uno(id); await Store.guardar('deuda', { ...p, id, movs: p.movs.filter((_, n) => n !== +i) }); formDeuda(id); },
   'ver-mas': () => $('.portada')?.nextElementSibling?.scrollIntoView({ behavior: 'smooth' }),
   repetir: async id => {
     const o = Store.uno(id); if (!o) return;
@@ -777,6 +814,7 @@ const F = {
   },
   'f-ppto': async (d, f) => { await Store.guardar('ppto', { id: `ppto_${f.dataset.id}_${mesVer}`, cat: f.dataset.id, desde: mesVer, monto: num(d.monto) }); cerrarHoja(); },
   'f-divisa': d => guardarDivisa(d),
+  'f-deuda': (d, f) => guardarDeuda(d, f),
   'f-meta': async (d, f) => {
     const previo = Store.uno(f.dataset.id) || { ahorrado: 0 };
     await Store.guardar('meta', { ...previo, id: f.dataset.id || undefined, nombre: d.nombre.trim(), objetivo: num(d.objetivo), ahorrado: previo.ahorrado + num(d.suma), deAhorro: (previo.deAhorro || 0) + (d.origen === 'ahorro' ? num(d.suma) : 0) });
