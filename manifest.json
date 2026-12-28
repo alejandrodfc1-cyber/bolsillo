@@ -1,0 +1,14 @@
+{
+  "name": "Bolsillo — control de tu plata",
+  "short_name": "Bolsillo",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#14532d",
+  "theme_color": "#14532d",
+  "lang": "es",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
+  "shortcuts": [
+    { "name": "Anotar gasto", "url": "./?q=gasto" },
+    { "name": "Anotar entrada", "url": "./?q=entrada" }
+  ]
+}

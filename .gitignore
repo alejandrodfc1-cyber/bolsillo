@@ -1,0 +1,12 @@
+# solo se sube la app
+*
+!.gitignore
+!index.html
+!styles.css
+!config.js
+!store.js
+!charts.js
+!app.js
+!sw.js
+!manifest.json
+!icon.svg

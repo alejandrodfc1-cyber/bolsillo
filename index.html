@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ef">
+<title>Bolsillo — control de tu plata</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>Bolsillo</h1>
+  <button class="chip" id="estado" data-a="ir" data-v="ajustes"></button>
+  <button class="ico" data-a="ir" data-v="docs" title="Documentos" aria-label="Documentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 3h10v10H3z"/></svg></button>
+  <button class="ico" data-a="ir" data-v="ajustes" title="Ajustes" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+</header>
+
+<nav>
+  <button data-a="ir" data-v="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg>Inicio</button>
+  <button data-a="ir" data-v="movs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></svg>Movimientos</button>
+  <button data-a="nuevo" data-v="out" class="mas" aria-label="Anotar">＋</button>
+  <button data-a="ir" data-v="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 109 9h-9zM16 3.9A9 9 0 0120.1 8H16z"/></svg>Plan</button>
+  <button data-a="ir" data-v="graficos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Gráficos</button>
+</nav>
+
+<main id="vista"></main>
+
+<dialog id="hoja"></dialog>
+<div id="toast" role="status"></div>
+<div id="tip"></div>
+
+<input type="file" id="f-cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="f-arch" accept="image/*,application/pdf" hidden>
+<input type="file" id="f-audio" accept="audio/*" capture hidden>
+
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
